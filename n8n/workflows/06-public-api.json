@@ -1,0 +1,123 @@
+{
+  "name": "SnapCut AI - 06 Public Developer API & API Key Management",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "v1/remove-background",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-api-remove",
+      "name": "Webhook: POST /v1/remove-background",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 140]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/jobs",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-api-job",
+      "name": "Webhook: GET /v1/jobs",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 340]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/usage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-api-usage",
+      "name": "Webhook: GET /v1/usage",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 540]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "api-keys-manage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-api-keys-manage",
+      "name": "Webhook: Manage User API Keys",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 740]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst FormData = require('form-data');\nconst req = $input.first().json;\nconst auth = req.headers?.authorization || req.headers?.Authorization || '';\nif (!auth.startsWith('Bearer sc_live_')) {\n  return [{ json: { statusCode: 401, error: { code: 'INVALID_API_KEY', message: 'Provide a valid Bearer API key (sc_live_...)' } } }];\n}\nconst rawKey = auth.slice(7).trim();\nconst keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');\nconst supaHeaders = {\n  apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n  Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n  'Content-Type': 'application/json',\n};\n\nconst keyRes = await axios.get(\n  `${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?key_hash=eq.${keyHash}&status=eq.active&select=*`,\n  { headers: supaHeaders }\n);\nconst apiKey = keyRes.data?.[0];\nif (!apiKey) {\n  return [{ json: { statusCode: 401, error: { code: 'REVOKED_OR_INVALID_KEY', message: 'API key is invalid or revoked' } } }];\n}\n\nconst body = req.body || {};\nconst imageUrl = body.image_url;\nconst imageBase64 = body.image_base64;\nconst idempotencyKey = body.idempotency_key || `api_${crypto.randomUUID()}`;\nif (!imageUrl && !imageBase64) {\n  return [{ json: { statusCode: 400, error: { code: 'MISSING_IMAGE', message: 'Provide image_url or image_base64' } } }];\n}\n\nconst reserveRes = await axios.post(\n  `${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/reserve_processing_entitlement`,\n  {\n    p_user_id: apiKey.user_id,\n    p_idempotency_key: idempotencyKey,\n    p_filename: body.filename || 'api-upload.png',\n    p_format: 'png',\n    p_width: 1000,\n    p_height: 1000,\n    p_file_size: 512000,\n    p_provider: 'removebg',\n    p_api_key_id: apiKey.id,\n  },\n  { headers: supaHeaders }\n);\nconst rsv = reserveRes.data;\nif (!rsv || !rsv.ok) {\n  return [{ json: { statusCode: 402, error: { code: rsv?.error_code || 'QUOTA_EXCEEDED', message: rsv?.message || 'Insufficient quota' } } }];\n}\n\nconst started = Date.now();\ntry {\n  let inputBuf;\n  if (imageUrl) {\n    const dl = await axios.get(imageUrl, { responseType: 'arraybuffer', timeout: 15000, maxContentLength: 10485760 });\n    inputBuf = Buffer.from(dl.data);\n  } else {\n    inputBuf = Buffer.from(String(imageBase64).replace(/^data:image\\/\\w+;base64,/, ''), 'base64');\n  }\n  const form = new FormData();\n  form.append('image_file', inputBuf, { filename: 'input.png' });\n  form.append('size', body.size || 'auto');\n  form.append('format', 'png');\n  const rb = await axios.post('https://api.remove.bg/v1.0/removebg', form, {\n    headers: { ...form.getHeaders(), 'X-Api-Key': process.env.REMOVEBG_API_KEY },\n    responseType: 'arraybuffer',\n    timeout: 25000,\n  });\n  const outBuf = Buffer.from(rb.data);\n  const ts = Math.floor(Date.now() / 1000);\n  const folder = `snapcut/processed/${apiKey.user_id}`;\n  const publicId = `proc_${rsv.job_id}`;\n  const sig = crypto.createHash('sha1').update(`folder=${folder}&public_id=${publicId}&timestamp=${ts}&type=authenticated${process.env.CLOUDINARY_API_SECRET}`).digest('hex');\n  const cldForm = new FormData();\n  cldForm.append('file', outBuf, { filename: `${publicId}.png`, contentType: 'image/png' });\n  cldForm.append('api_key', process.env.CLOUDINARY_API_KEY);\n  cldForm.append('timestamp', String(ts));\n  cldForm.append('folder', folder);\n  cldForm.append('public_id', publicId);\n  cldForm.append('type', 'authenticated');\n  cldForm.append('signature', sig);\n  const cld = await axios.post(`https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload`, cldForm, { headers: cldForm.getHeaders() });\n\n  await axios.post(`${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/finalize_processing_job`, {\n    p_job_id: rsv.job_id,\n    p_success: true,\n    p_processed_public_id: cld.data.public_id,\n    p_processing_time_ms: Date.now() - started,\n  }, { headers: supaHeaders });\n\n  await axios.patch(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?id=eq.${apiKey.id}`, {\n    requests_count: Number(apiKey.requests_count || 0) + 1,\n    successful_requests: Number(apiKey.successful_requests || 0) + 1,\n    last_used_at: new Date().toISOString(),\n  }, { headers: supaHeaders });\n\n  return [{ json: { statusCode: 200, job_id: rsv.job_id, status: 'completed', result_url: cld.data.secure_url } }];\n} catch (err) {\n  await axios.post(`${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/finalize_processing_job`, {\n    p_job_id: rsv.job_id,\n    p_success: false,\n    p_error_code: 'API_PROCESSING_FAILED',\n    p_error_message: 'AI processing failed; entitlement refunded',\n  }, { headers: supaHeaders });\n  await axios.patch(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?id=eq.${apiKey.id}`, {\n    requests_count: Number(apiKey.requests_count || 0) + 1,\n    failed_requests: Number(apiKey.failed_requests || 0) + 1,\n    last_used_at: new Date().toISOString(),\n  }, { headers: supaHeaders });\n  return [{ json: { statusCode: 502, error: { code: 'PROCESSING_FAILED', message: 'Background removal failed and quota was refunded' } } }];\n}"
+      },
+      "id": "handle-api-remove",
+      "name": "Process Public API Background Removal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst req = $input.first().json;\nconst auth = req.headers?.authorization || req.headers?.Authorization || '';\nif (!auth.startsWith('Bearer sc_live_')) {\n  return [{ json: { statusCode: 401, error: { code: 'INVALID_API_KEY', message: 'Missing Bearer API key' } } }];\n}\nconst keyHash = crypto.createHash('sha256').update(auth.slice(7).trim()).digest('hex');\nconst supaHeaders = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` };\nconst keyRes = await axios.get(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?key_hash=eq.${keyHash}&status=eq.active&select=*`, { headers: supaHeaders });\nconst apiKey = keyRes.data?.[0];\nif (!apiKey) return [{ json: { statusCode: 401, error: { code: 'INVALID_API_KEY', message: 'Invalid or revoked API key' } } }];\nconst jobId = req.query?.job_id || req.params?.job_id;\nconst jobRes = await axios.get(`${process.env.VITE_SUPABASE_URL}/rest/v1/processing_jobs?id=eq.${jobId}&user_id=eq.${apiKey.user_id}&select=*,uploads(*)`, { headers: supaHeaders });\nconst job = jobRes.data?.[0];\nif (!job) return [{ json: { statusCode: 404, error: { code: 'JOB_NOT_FOUND', message: 'Job not found' } } }];\nreturn [{ json: { statusCode: 200, job_id: job.id, status: job.status, created_at: job.created_at, completed_at: job.completed_at, error: job.error_code ? { code: job.error_code, message: job.error_message } : null } }];"
+      },
+      "id": "handle-api-job",
+      "name": "Get Public API Job Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst req = $input.first().json;\nconst auth = req.headers?.authorization || req.headers?.Authorization || '';\nif (!auth.startsWith('Bearer sc_live_')) {\n  return [{ json: { statusCode: 401, error: { code: 'INVALID_API_KEY', message: 'Missing Bearer API key' } } }];\n}\nconst keyHash = crypto.createHash('sha256').update(auth.slice(7).trim()).digest('hex');\nconst supaHeaders = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` };\nconst keyRes = await axios.get(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?key_hash=eq.${keyHash}&status=eq.active&select=*`, { headers: supaHeaders });\nconst apiKey = keyRes.data?.[0];\nif (!apiKey) return [{ json: { statusCode: 401, error: { code: 'INVALID_API_KEY', message: 'Invalid or revoked API key' } } }];\nconst credRes = await axios.get(`${process.env.VITE_SUPABASE_URL}/rest/v1/credit_accounts?user_id=eq.${apiKey.user_id}&select=*`, { headers: supaHeaders });\nconst credit = credRes.data?.[0] || { purchased_credits: 0, daily_free_used: 0 };\nreturn [{ json: {\n  statusCode: 200,\n  key_prefix: apiKey.key_prefix,\n  total_requests: apiKey.requests_count,\n  successful_requests: apiKey.successful_requests,\n  failed_requests: apiKey.failed_requests,\n  remaining_purchased_credits: credit.purchased_credits,\n  daily_free_remaining: Math.max(5 - (credit.daily_free_used || 0), 0),\n  usage_period: new Date().toISOString().slice(0, 7)\n} }];"
+      },
+      "id": "handle-api-usage",
+      "name": "Get Public API Usage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 540]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst req = $input.first().json;\nconst authHeader = req.headers?.authorization || req.headers?.Authorization || '';\nconst userRes = await axios.get(`${process.env.VITE_SUPABASE_URL}/auth/v1/user`, {\n  headers: { apikey: process.env.VITE_SUPABASE_ANON_KEY, Authorization: authHeader }\n});\nconst user = userRes.data;\nif (!user || !user.id) return [{ json: { statusCode: 401, ok: false, message: 'Unauthorized' } }];\nconst supaHeaders = { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' };\nconst body = req.body || {};\nconst action = body.action || 'create';\n\nif (action === 'revoke' || action === 'rotate') {\n  await axios.patch(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys?id=eq.${body.key_id}&user_id=eq.${user.id}`, {\n    status: 'revoked', revoked_at: new Date().toISOString()\n  }, { headers: supaHeaders });\n  if (action === 'revoke') return [{ json: { statusCode: 200, ok: true, revoked: true } }];\n}\n\nconst rawSecret = crypto.randomBytes(24).toString('hex');\nconst plaintextKey = `sc_live_${rawSecret}`;\nconst keyPrefix = plaintextKey.slice(0, 16);\nconst keyHash = crypto.createHash('sha256').update(plaintextKey).digest('hex');\nconst insertRes = await axios.post(`${process.env.VITE_SUPABASE_URL}/rest/v1/api_keys`, {\n  user_id: user.id,\n  name: String(body.name || 'Default API Key').slice(0, 80),\n  key_prefix: keyPrefix,\n  key_hash: keyHash,\n  status: 'active'\n}, { headers: supaHeaders });\n\nconst row = insertRes.data?.[0];\nreturn [{ json: { statusCode: 201, ok: true, id: row.id, name: row.name, key_prefix: keyPrefix, plaintext_key: plaintextKey } }];"
+      },
+      "id": "handle-api-key-manage",
+      "name": "Create / Rotate / Revoke API Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 740]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": { "responseCode": "={{ $json.statusCode || 200 }}" }
+      },
+      "id": "respond-api",
+      "name": "Respond Public API",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [800, 420]
+    }
+  ],
+  "connections": {
+    "Webhook: POST /v1/remove-background": { "main": [[{ "node": "Process Public API Background Removal", "type": "main", "index": 0 }]] },
+    "Webhook: GET /v1/jobs": { "main": [[{ "node": "Get Public API Job Status", "type": "main", "index": 0 }]] },
+    "Webhook: GET /v1/usage": { "main": [[{ "node": "Get Public API Usage", "type": "main", "index": 0 }]] },
+    "Webhook: Manage User API Keys": { "main": [[{ "node": "Create / Rotate / Revoke API Key", "type": "main", "index": 0 }]] },
+    "Process Public API Background Removal": { "main": [[{ "node": "Respond Public API", "type": "main", "index": 0 }]] },
+    "Get Public API Job Status": { "main": [[{ "node": "Respond Public API", "type": "main", "index": 0 }]] },
+    "Get Public API Usage": { "main": [[{ "node": "Respond Public API", "type": "main", "index": 0 }]] },
+    "Create / Rotate / Revoke API Key": { "main": [[{ "node": "Respond Public API", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

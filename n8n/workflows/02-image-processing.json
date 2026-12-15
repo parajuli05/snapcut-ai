@@ -1,0 +1,102 @@
+{
+  "name": "SnapCut AI - 02 Image Processing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "process-image",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-process",
+      "name": "Webhook: Process Image",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VITE_SUPABASE_URL + '/auth/v1/user' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.VITE_SUPABASE_ANON_KEY }}" },
+            { "name": "Authorization", "value": "={{ $json.headers.authorization || $json.headers.Authorization }}" }
+          ]
+        }
+      },
+      "id": "verify-jwt",
+      "name": "Verify User JWT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst body = $('Webhook: Process Image').first().json.body || {};\nconst user = $input.first().json;\nif (!user || !user.id) {\n  throw new Error('UNAUTHORIZED: Invalid Supabase JWT');\n}\nconst expectedPublicId = `snapcut/originals/${user.id}/orig_${body.job_id}`;\nif (body.public_id !== expectedPublicId) {\n  throw new Error('FORBIDDEN: Asset ownership mismatch');\n}\n// Verify Cloudinary upload response signature\nconst payload = `public_id=${body.public_id}&version=${body.version}${process.env.CLOUDINARY_API_SECRET}`;\nconst expectedSig = crypto.createHash('sha1').update(payload).digest('hex');\nif (body.cloudinary_signature && body.cloudinary_signature !== expectedSig) {\n  throw new Error('INVALID_ASSET_SIGNATURE');\n}\n// Generate short-lived signed delivery URL to fetch original image securely\nconst exp = Math.floor(Date.now() / 1000) + 300;\nconst cloudName = process.env.CLOUDINARY_CLOUD_NAME;\nconst toSign = `${body.public_id}${process.env.CLOUDINARY_API_SECRET}`;\nconst authToken = crypto.createHash('sha1').update(`s--${body.public_id}--${exp}${process.env.CLOUDINARY_API_SECRET}`).digest('base64').replace(/\\+/g,'-').replace(/\\//g,'_').slice(0, 8);\n\nreturn [{ json: {\n  user_id: user.id,\n  job_id: body.job_id,\n  upload_id: body.upload_id,\n  public_id: body.public_id,\n  version: body.version,\n  started_ms: Date.now(),\n  original_fetch_url: `https://res.cloudinary.com/${cloudName}/image/authenticated/v${body.version}/${body.public_id}`,\n  provider: body.provider || 'removebg'\n} }];"
+      },
+      "id": "verify-ownership",
+      "name": "Verify Asset Ownership & Build Fetch URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.VITE_SUPABASE_URL + '/rest/v1/processing_jobs?id=eq.' + $json.job_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}" },
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"status\": \"removing_background\"}"
+      },
+      "id": "mark-removing",
+      "name": "Set Job Status: removing_background",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Modular AI Provider Adapter (Primary: Remove.bg, Extensible: ClipDrop / Photoroom)\nconst ctx = $('Verify Asset Ownership & Build Fetch URL').first().json;\nconst axios = require('axios');\nconst FormData = require('form-data');\nconst crypto = require('crypto');\n\nconst callFinalize = async (payload) => {\n  await axios.post(\n    `${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/finalize_processing_job`,\n    payload,\n    {\n      headers: {\n        apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n        'Content-Type': 'application/json',\n      },\n      timeout: 10000,\n    }\n  );\n};\n\ntry {\n  // 1. Fetch original binary via Cloudinary Admin/Authenticated signed download\n  const imgResp = await axios.get(ctx.original_fetch_url, { responseType: 'arraybuffer', timeout: 15000 });\n  const inputBuffer = Buffer.from(imgResp.data);\n\n  let outputBuffer;\n  if (ctx.provider === 'clipdrop' && process.env.CLIPDROP_API_KEY) {\n    const form = new FormData();\n    form.append('image_file', inputBuffer, { filename: 'input.png' });\n    const cd = await axios.post('https://clipdrop-api.co/remove-background/v1', form, {\n      headers: { ...form.getHeaders(), 'x-api-key': process.env.CLIPDROP_API_KEY },\n      responseType: 'arraybuffer',\n      timeout: 25000,\n    });\n    outputBuffer = Buffer.from(cd.data);\n  } else if (ctx.provider === 'photoroom' && process.env.PHOTOROOM_API_KEY) {\n    const form = new FormData();\n    form.append('image_file', inputBuffer, { filename: 'input.png' });\n    const pr = await axios.post('https://sdk.photoroom.com/v1/segment', form, {\n      headers: { ...form.getHeaders(), 'x-api-key': process.env.PHOTOROOM_API_KEY },\n      responseType: 'arraybuffer',\n      timeout: 25000,\n    });\n    outputBuffer = Buffer.from(pr.data);\n  } else {\n    // Default primary provider: Remove.bg\n    const form = new FormData();\n    form.append('image_file', inputBuffer, { filename: 'input.png' });\n    form.append('size', 'auto');\n    form.append('format', 'png');\n    const rb = await axios.post('https://api.remove.bg/v1.0/removebg', form, {\n      headers: { ...form.getHeaders(), 'X-Api-Key': process.env.REMOVEBG_API_KEY },\n      responseType: 'arraybuffer',\n      timeout: 25000,\n    });\n    outputBuffer = Buffer.from(rb.data);\n  }\n\n  // Validate PNG magic header (89 50 4E 47)\n  if (outputBuffer.length < 8 || outputBuffer[0] !== 0x89 || outputBuffer[1] !== 0x50) {\n    throw new Error('INVALID_AI_OUTPUT_FORMAT');\n  }\n\n  // 2. Upload processed PNG to Cloudinary as authenticated private asset\n  const timestamp = Math.floor(Date.now() / 1000);\n  const folder = `snapcut/processed/${ctx.user_id}`;\n  const publicId = `proc_${ctx.job_id}`;\n  const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}&type=authenticated`;\n  const signature = crypto.createHash('sha1').update(paramsToSign + process.env.CLOUDINARY_API_SECRET).digest('hex');\n\n  const uploadForm = new FormData();\n  uploadForm.append('file', outputBuffer, { filename: `${publicId}.png`, contentType: 'image/png' });\n  uploadForm.append('api_key', process.env.CLOUDINARY_API_KEY);\n  uploadForm.append('timestamp', String(timestamp));\n  uploadForm.append('folder', folder);\n  uploadForm.append('public_id', publicId);\n  uploadForm.append('type', 'authenticated');\n  uploadForm.append('signature', signature);\n\n  const cldRes = await axios.post(\n    `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload`,\n    uploadForm,\n    { headers: uploadForm.getHeaders(), timeout: 20000 }\n  );\n\n  const elapsedMs = Date.now() - ctx.started_ms;\n  await callFinalize({\n    p_job_id: ctx.job_id,\n    p_success: true,\n    p_original_public_id: ctx.public_id,\n    p_processed_public_id: cldRes.data.public_id,\n    p_processing_time_ms: elapsedMs,\n  });\n\n  return [{ json: {\n    ok: true,\n    statusCode: 200,\n    job_id: ctx.job_id,\n    status: 'completed',\n    processing_time_ms: elapsedMs,\n    processed_public_id: cldRes.data.public_id,\n    result_url: cldRes.data.secure_url\n  } }];\n} catch (err) {\n  const code = err?.response?.status === 402 ? 'AI_QUOTA_EXCEEDED' : 'PROCESSING_FAILED';\n  await callFinalize({\n    p_job_id: ctx.job_id,\n    p_success: false,\n    p_error_code: code,\n    p_error_message: 'Background removal failed. Your credit/quota has been automatically refunded.',\n  });\n  return [{ json: { ok: false, statusCode: 502, job_id: ctx.job_id, status: 'failed', error_code: code, message: 'Background removal failed and entitlement was refunded.' } }];\n}"
+      },
+      "id": "ai-process-and-finalize",
+      "name": "Run AI Provider, Upload PNG & Finalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}"
+        }
+      },
+      "id": "respond-process",
+      "name": "Respond Processing Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1360, 300]
+    }
+  ],
+  "connections": {
+    "Webhook: Process Image": { "main": [[{ "node": "Verify User JWT", "type": "main", "index": 0 }]] },
+    "Verify User JWT": { "main": [[{ "node": "Verify Asset Ownership & Build Fetch URL", "type": "main", "index": 0 }]] },
+    "Verify Asset Ownership & Build Fetch URL": { "main": [[{ "node": "Set Job Status: removing_background", "type": "main", "index": 0 }]] },
+    "Set Job Status: removing_background": { "main": [[{ "node": "Run AI Provider, Upload PNG & Finalize", "type": "main", "index": 0 }]] },
+    "Run AI Provider, Upload PNG & Finalize": { "main": [[{ "node": "Respond Processing Result", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

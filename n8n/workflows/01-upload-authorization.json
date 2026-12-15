@@ -1,0 +1,142 @@
+{
+  "name": "SnapCut AI - 01 Upload Authorization",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "upload-authorize",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-upload-auth",
+      "name": "Webhook: Upload Authorize",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const headers = $input.first().json.headers || {};\nconst auth = headers.authorization || headers.Authorization || '';\nif (!auth.startsWith('Bearer ')) {\n  return [{ json: { valid: false, statusCode: 401, error_code: 'UNAUTHORIZED', message: 'Missing Bearer token' } }];\n}\nconst token = auth.slice(7).trim();\nconst body = $input.first().json.body || {};\nconst allowedFormats = ['jpg', 'jpeg', 'png', 'webp'];\nconst format = String(body.format || '').toLowerCase();\nconst width = Number(body.width || 0);\nconst height = Number(body.height || 0);\nconst fileSize = Number(body.fileSize || 0);\nconst filename = String(body.filename || 'image.png').slice(0, 180);\nconst idempotencyKey = String(body.idempotencyKey || '');\n\nif (!allowedFormats.includes(format)) {\n  return [{ json: { valid: false, statusCode: 400, error_code: 'UNSUPPORTED_FORMAT', message: 'Supported formats: JPG, JPEG, PNG, WEBP' } }];\n}\nif (fileSize <= 0 || fileSize > 10485760) {\n  return [{ json: { valid: false, statusCode: 400, error_code: 'FILE_TOO_LARGE', message: 'Image must be 10 MB or smaller' } }];\n}\nif (width <= 0 || height <= 0 || width > 5000 || height > 5000) {\n  return [{ json: { valid: false, statusCode: 400, error_code: 'DIMENSIONS_EXCEEDED', message: 'Image dimensions must not exceed 5000x5000 pixels' } }];\n}\nif (!idempotencyKey || idempotencyKey.length < 8) {\n  return [{ json: { valid: false, statusCode: 400, error_code: 'INVALID_IDEMPOTENCY_KEY', message: 'Valid idempotencyKey is required' } }];\n}\nreturn [{ json: { valid: true, token, format, width, height, fileSize, filename, idempotencyKey } }];"
+      },
+      "id": "validate-input",
+      "name": "Validate Request & Constraints",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-valid-input",
+      "name": "Is Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VITE_SUPABASE_URL + '/auth/v1/user' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.VITE_SUPABASE_ANON_KEY }}" },
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $json.token }}" }
+          ]
+        },
+        "options": {
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "supabase-auth-user",
+      "name": "Verify Supabase JWT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.VITE_SUPABASE_URL + '/rest/v1/rpc/reserve_processing_entitlement' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}" },
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_user_id: $json.id, p_idempotency_key: $('Validate Request & Constraints').first().json.idempotencyKey, p_filename: $('Validate Request & Constraints').first().json.filename, p_format: $('Validate Request & Constraints').first().json.format, p_width: $('Validate Request & Constraints').first().json.width, p_height: $('Validate Request & Constraints').first().json.height, p_file_size: $('Validate Request & Constraints').first().json.fileSize, p_provider: 'removebg' }) }}"
+      },
+      "id": "reserve-entitlement",
+      "name": "Reserve Entitlement (Supabase RPC)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst res = $input.first().json;\nconst user = $('Verify Supabase JWT').first().json;\nif (!user || !user.id) {\n  return [{ json: { statusCode: 401, ok: false, error_code: 'UNAUTHORIZED', message: 'Invalid or expired session' } }];\n}\nif (!res || res.ok !== true) {\n  return [{ json: { statusCode: res?.error_code === 'INSUFFICIENT_CREDITS' ? 402 : 403, ok: false, error_code: res?.error_code || 'RESERVATION_FAILED', message: res?.message || 'Unable to reserve entitlement' } }];\n}\nconst timestamp = Math.floor(Date.now() / 1000);\nconst folder = `snapcut/originals/${user.id}`;\nconst publicId = `orig_${res.job_id}`;\nconst paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}&type=authenticated`;\nconst signature = crypto.createHash('sha1').update(paramsToSign + process.env.CLOUDINARY_API_SECRET).digest('hex');\n\nreturn [{ json: {\n  statusCode: 200,\n  ok: true,\n  job_id: res.job_id,\n  upload_id: res.upload_id,\n  entitlement_type: res.entitlement_type,\n  cloudinary: {\n    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,\n    api_key: process.env.CLOUDINARY_API_KEY,\n    timestamp,\n    folder,\n    public_id: publicId,\n    type: 'authenticated',\n    signature\n  }\n} }];"
+      },
+      "id": "sign-cloudinary",
+      "name": "Sign Cloudinary Upload Params",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}"
+        }
+      },
+      "id": "respond-upload-auth",
+      "name": "Respond Upload Authorization",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message: $json.message }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 400 }}"
+        }
+      },
+      "id": "respond-invalid",
+      "name": "Respond Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 420]
+    }
+  ],
+  "connections": {
+    "Webhook: Upload Authorize": { "main": [[{ "node": "Validate Request & Constraints", "type": "main", "index": 0 }]] },
+    "Validate Request & Constraints": { "main": [[{ "node": "Is Input Valid?", "type": "main", "index": 0 }]] },
+    "Is Input Valid?": {
+      "main": [
+        [{ "node": "Verify Supabase JWT", "type": "main", "index": 0 }],
+        [{ "node": "Respond Validation Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Verify Supabase JWT": { "main": [[{ "node": "Reserve Entitlement (Supabase RPC)", "type": "main", "index": 0 }]] },
+    "Reserve Entitlement (Supabase RPC)": { "main": [[{ "node": "Sign Cloudinary Upload Params", "type": "main", "index": 0 }]] },
+    "Sign Cloudinary Upload Params": { "main": [[{ "node": "Respond Upload Authorization", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

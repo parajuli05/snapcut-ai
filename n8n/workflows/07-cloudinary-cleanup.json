@@ -1,0 +1,34 @@
+{
+  "name": "SnapCut AI - 07 Cloudinary 24h Image Cleanup (Hourly)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 1 }]
+        }
+      },
+      "id": "cron-hourly",
+      "name": "Hourly Cleanup Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst supaHeaders = {\n  apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n  Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n  'Content-Type': 'application/json',\n};\n\nconst nowIso = new Date().toISOString();\nconst expiredRes = await axios.get(\n  `${process.env.VITE_SUPABASE_URL}/rest/v1/uploads?is_expired=eq.false&expires_at=lte.${encodeURIComponent(nowIso)}&select=id,original_cloudinary_public_id,processed_cloudinary_public_id&limit=100`,\n  { headers: supaHeaders }\n);\nconst rows = expiredRes.data || [];\n\nconst destroyAsset = async (publicId) => {\n  if (!publicId) return true;\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = crypto.createHash('sha1').update(`public_id=${publicId}&timestamp=${ts}${process.env.CLOUDINARY_API_SECRET}`).digest('hex');\n  const form = new URLSearchParams({\n    public_id: publicId,\n    api_key: process.env.CLOUDINARY_API_KEY,\n    timestamp: String(ts),\n    type: 'authenticated',\n    signature: sig,\n  });\n  await axios.post(`https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/image/destroy`, form.toString());\n  return true;\n};\n\nlet cleaned = 0;\nlet failed = 0;\nfor (const row of rows) {\n  try {\n    await destroyAsset(row.original_cloudinary_public_id);\n    await destroyAsset(row.processed_cloudinary_public_id);\n    await axios.patch(`${process.env.VITE_SUPABASE_URL}/rest/v1/uploads?id=eq.${row.id}`, {\n      is_expired: true,\n      processing_status: 'expired',\n    }, { headers: supaHeaders });\n    await axios.patch(`${process.env.VITE_SUPABASE_URL}/rest/v1/processing_jobs?upload_id=eq.${row.id}`, {\n      status: 'expired',\n    }, { headers: supaHeaders });\n    cleaned++;\n  } catch (err) {\n    failed++;\n    await axios.post(`${process.env.VITE_SUPABASE_URL}/rest/v1/system_logs`, {\n      workflow_name: '07-cloudinary-cleanup',\n      severity: 'error',\n      error_code: 'CLOUDINARY_DELETE_FAILED',\n      message: `Failed deleting expired upload ${row.id}`,\n      retry_status: 'scheduled',\n    }, { headers: supaHeaders });\n  }\n}\nreturn [{ json: { checked: rows.length, cleaned, failed, timestamp: nowIso } }];"
+      },
+      "id": "cleanup-expired-assets",
+      "name": "Delete Expired Cloudinary Assets & Mark Expired",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Hourly Cleanup Schedule": { "main": [[{ "node": "Delete Expired Cloudinary Assets & Mark Expired", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "SnapCut AI - 05 Razorpay Webhook Verification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "razorpay-webhook",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-rzp",
+      "name": "Webhook: Razorpay Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst axios = require('axios');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst sig = headers['x-razorpay-signature'] || headers['X-Razorpay-Signature'] || '';\nconst rawBody = item.binary?.data ? Buffer.from(item.binary.data.data, 'base64').toString('utf8') : JSON.stringify(item.json.body);\n\nconst expected = crypto\n  .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)\n  .update(rawBody)\n  .digest('hex');\n\nif (!sig || expected.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) {\n  return [{ json: { statusCode: 401, ok: false, error_code: 'INVALID_WEBHOOK_SIGNATURE' } }];\n}\n\nconst event = typeof item.json.body === 'string' ? JSON.parse(item.json.body) : item.json.body;\nconst eventId = headers['x-razorpay-event-id'] || `${event.event}_${event.payload?.payment?.entity?.id || Date.now()}`;\n\nif (event.event === 'payment.captured' || event.event === 'order.paid') {\n  const pay = event.payload?.payment?.entity;\n  if (!pay) {\n    return [{ json: { statusCode: 400, ok: false, error_code: 'MALFORMED_EVENT' } }];\n  }\n  const rpcRes = await axios.post(\n    `${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/process_razorpay_webhook_payment`,\n    {\n      p_event_id: eventId,\n      p_event_type: event.event,\n      p_order_id: pay.order_id,\n      p_payment_id: pay.id,\n      p_amount: Number(pay.amount) / 100,\n      p_currency: pay.currency,\n      p_razorpay_subscription_id: event.payload?.subscription?.entity?.id || null,\n    },\n    {\n      headers: {\n        apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n        'Content-Type': 'application/json',\n      },\n    }\n  );\n  return [{ json: { statusCode: 200, ok: true, result: rpcRes.data } }];\n}\n\nreturn [{ json: { statusCode: 200, ok: true, ignored: true, event: event.event } }];"
+      },
+      "id": "verify-and-process",
+      "name": "Verify HMAC Signature & Idempotent Credit Grant",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}"
+        }
+      },
+      "id": "respond-rzp",
+      "name": "Respond Webhook Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [820, 300]
+    }
+  ],
+  "connections": {
+    "Webhook: Razorpay Events": { "main": [[{ "node": "Verify HMAC Signature & Idempotent Credit Grant", "type": "main", "index": 0 }]] },
+    "Verify HMAC Signature & Idempotent Credit Grant": { "main": [[{ "node": "Respond Webhook Status", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

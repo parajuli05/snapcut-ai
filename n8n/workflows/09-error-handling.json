@@ -1,0 +1,29 @@
+{
+  "name": "SnapCut AI - 09 Centralized Error Handling",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const axios = require('axios');\nconst errInfo = $input.first().json;\nconst workflowName = errInfo.workflow?.name || 'unknown-workflow';\nconst executionId = errInfo.execution?.id || null;\nconst rawMsg = errInfo.execution?.error?.message || 'Unhandled n8n workflow error';\n\n// Sanitize potential secret tokens before logging\nconst sanitizedMsg = String(rawMsg).replace(/(Bearer\\s+[A-Za-z0-9._-]+|sk_[A-Za-z0-9_]+|sc_live_[A-Za-z0-9]+)/gi, '[REDACTED]').slice(0, 500);\nconst isValidation = /UNAUTHORIZED|FORBIDDEN|INVALID|UNSUPPORTED|DIMENSIONS_EXCEEDED/i.test(sanitizedMsg);\nconst severity = isValidation ? 'warn' : 'critical';\n\nawait axios.post(`${process.env.VITE_SUPABASE_URL}/rest/v1/system_logs`, {\n  workflow_name: workflowName,\n  execution_id: executionId,\n  severity,\n  error_code: isValidation ? 'VALIDATION_ERROR' : 'WORKFLOW_FAILURE',\n  message: sanitizedMsg,\n  retry_status: isValidation ? 'none' : 'scheduled',\n}, {\n  headers: {\n    apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n    Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n    'Content-Type': 'application/json',\n  },\n});\n\nreturn [{ json: { logged: true, workflowName, executionId, severity } }];"
+      },
+      "id": "log-sanitized-error",
+      "name": "Sanitize & Record Error in Supabase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Error Trigger": { "main": [[{ "node": "Sanitize & Record Error in Supabase", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

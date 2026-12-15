@@ -1,0 +1,68 @@
+{
+  "name": "SnapCut AI - 04 Razorpay Order & Subscription Management",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "razorpay-create-order",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-order",
+      "name": "Webhook: Create Razorpay Order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 280]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.VITE_SUPABASE_URL + '/auth/v1/user' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.VITE_SUPABASE_ANON_KEY }}" },
+            { "name": "Authorization", "value": "={{ $json.headers.authorization || $json.headers.Authorization }}" }
+          ]
+        }
+      },
+      "id": "verify-user",
+      "name": "Verify Supabase JWT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 280]
+    },
+    {
+      "parameters": {
+        "jsCode": "const axios = require('axios');\nconst user = $input.first().json;\nconst body = $('Webhook: Create Razorpay Order').first().json.body || {};\nif (!user || !user.id) {\n  return [{ json: { statusCode: 401, ok: false, error_code: 'UNAUTHORIZED', message: 'Authentication required' } }];\n}\n\nconst supaHeaders = {\n  apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,\n  Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,\n  'Content-Type': 'application/json',\n};\n\n// Handle Subscription Cancellation Action\nif (body.action === 'cancel_subscription') {\n  await axios.patch(\n    `${process.env.VITE_SUPABASE_URL}/rest/v1/subscriptions?user_id=eq.${user.id}&status=eq.active`,\n    { cancel_at_period_end: true },\n    { headers: supaHeaders }\n  );\n  return [{ json: { statusCode: 200, ok: true, message: 'Subscription set to cancel at end of current billing period.' } }];\n}\n\n// Authoritative Plan Lookup from Supabase\nconst planSlug = encodeURIComponent(String(body.plan_slug || ''));\nconst planRes = await axios.get(\n  `${process.env.VITE_SUPABASE_URL}/rest/v1/plans?slug=eq.${planSlug}&is_active=eq.true&select=*`,\n  { headers: supaHeaders }\n);\nconst plan = planRes.data?.[0];\nif (!plan || Number(plan.price) <= 0) {\n  return [{ json: { statusCode: 400, ok: false, error_code: 'INVALID_PLAN', message: 'Selected plan is unavailable or free' } }];\n}\n\nconst amountMinor = Math.round(Number(plan.price) * 100);\nconst receipt = `sc_${Date.now()}_${user.id.slice(0, 8)}`;\nconst authBasic = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');\n\nconst orderRes = await axios.post(\n  'https://api.razorpay.com/v1/orders',\n  {\n    amount: amountMinor,\n    currency: plan.currency,\n    receipt,\n    notes: { user_id: user.id, plan_id: plan.id, plan_slug: plan.slug }\n  },\n  { headers: { Authorization: `Basic ${authBasic}`, 'Content-Type': 'application/json' } }\n);\n\nconst order = orderRes.data;\n\nawait axios.post(\n  `${process.env.VITE_SUPABASE_URL}/rest/v1/transactions`,\n  {\n    user_id: user.id,\n    plan_id: plan.id,\n    razorpay_order_id: order.id,\n    amount: Number(plan.price),\n    currency: plan.currency,\n    transaction_type: plan.plan_type === 'subscription' ? 'subscription' : 'credit_pack',\n    status: 'created',\n    receipt,\n    metadata: { plan_slug: plan.slug, plan_name: plan.name }\n  },\n  { headers: supaHeaders }\n);\n\nreturn [{ json: {\n  statusCode: 200,\n  ok: true,\n  order_id: order.id,\n  amount: order.amount,\n  currency: order.currency,\n  key_id: process.env.RAZORPAY_KEY_ID,\n  plan_name: plan.name,\n  plan_description: plan.description,\n  prefill: { email: user.email }\n} }];"
+      },
+      "id": "create-rzp-order",
+      "name": "Create Authoritative Razorpay Order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 280]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}"
+        }
+      },
+      "id": "respond-order",
+      "name": "Respond Order Details",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 280]
+    }
+  ],
+  "connections": {
+    "Webhook: Create Razorpay Order": { "main": [[{ "node": "Verify Supabase JWT", "type": "main", "index": 0 }]] },
+    "Verify Supabase JWT": { "main": [[{ "node": "Create Authoritative Razorpay Order", "type": "main", "index": 0 }]] },
+    "Create Authoritative Razorpay Order": { "main": [[{ "node": "Respond Order Details", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SnapCut AI - 09 Centralized Error Handling"
+  }
+}

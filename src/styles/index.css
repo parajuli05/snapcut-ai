@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --snapcut-bg: #020617;
+    --snapcut-navy: #060b28;
+    --snapcut-card: #0f172a;
+    --snapcut-blue: #0ea5ff;
+    --snapcut-cyan: #28c7ff;
+    --snapcut-purple: #a45dff;
+    --snapcut-text: #e5e7eb;
+    --snapcut-muted: #94a3b8;
+  }
+
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--snapcut-bg);
+    color: var(--snapcut-text);
+    background-image:
+      radial-gradient(circle at 12% 10%, rgba(14, 165, 255, 0.14), transparent 36%),
+      radial-gradient(circle at 88% 12%, rgba(164, 93, 255, 0.15), transparent 38%);
+    min-height: 100vh;
+  }
+}
+
+/* Transparent checkerboard preview grid */
+.checkerboard-bg {
+  background-color: #1e293b;
+  background-image:
+    linear-gradient(45deg, #334155 25%, transparent 25%),
+    linear-gradient(-45deg, #334155 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #334155 75%),
+    linear-gradient(-45deg, transparent 75%, #334155 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
+}
+
+.glass-card {
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.86), rgba(10, 16, 51, 0.72));
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  backdrop-filter: blur(14px);
+  border-radius: 14px;
+}
+
+.gradient-cta {
+  background: linear-gradient(135deg, #0ea5ff 0%, #28c7ff 38%, #a45dff 100%);
+}
+
+.gradient-cta:hover {
+  filter: brightness(1.07);
+}
+
+.gradient-text {
+  background: linear-gradient(135deg, #28c7ff 0%, #0ea5ff 45%, #c084fc 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}

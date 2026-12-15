@@ -101,8 +101,8 @@ export function JobPreviewPage() {
           <Clock className="mx-auto h-10 w-10 text-amber-300" />
           <h2 className="mt-3 text-lg font-semibold text-white">Image Expired &amp; Deleted</h2>
           <p className="mt-1.5 text-sm text-slate-400">
-            For your privacy, temporary image assets are automatically deleted from Cloudinary within
-            24 hours. Upload a new image to process again.
+            For your privacy, temporary image assets are automatically deleted within 24 hours.
+            Upload a new image to process again.
           </p>
           <div className="mt-5">
             <Link to="/app/remove-background">

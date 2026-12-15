@@ -26,9 +26,9 @@ export function AboutPage() {
           developer API.
         </p>
         <p>
-          Our architecture pairs React + Vite with Supabase PostgreSQL Row Level Security, n8n Cloud
-          automation, Cloudinary authenticated media delivery, Remove.bg AI processing, and
-          Razorpay server-verified billing.
+          Our platform combines real-time edge delivery, encrypted temporary media storage,
+          precision AI cutout models, and server-verified Razorpay billing into a clean workspace for
+          both individuals and developer teams.
         </p>
       </Card>
     </div>
@@ -120,13 +120,13 @@ export function PrivacyPage() {
       <h1 className="text-3xl font-bold text-white">Privacy Policy</h1>
       <p>
         SnapCut AI treats uploaded creative assets with strict data minimization. Original uploads
-        and processed transparent PNGs are stored temporarily in authenticated Cloudinary storage and
-        are deleted automatically within 24 hours.
+        and processed transparent PNGs are stored temporarily in encrypted private storage and are
+        deleted automatically within 24 hours.
       </p>
       <p>
         Lightweight job metadata (filename, dimensions, status, and credit ledger entries) is kept
-        for up to 7 days for history and billing auditability. No image binaries are stored in
-        Supabase or application logs.
+        for up to 7 days for history and billing auditability. No image binaries are stored
+        permanently or written to application logs.
       </p>
     </div>
   );

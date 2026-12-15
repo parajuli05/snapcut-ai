@@ -7,27 +7,27 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 const CAPABILITIES = [
   {
     title: 'Precision Subject Isolation',
-    body: 'Powered by Remove.bg with a modular provider interface prepared for ClipDrop and Photoroom fallback.',
+    body: 'Accurately separates foreground subjects, hair edges, and product contours from complex backgrounds in seconds.',
   },
   {
     title: 'True Alpha-Channel PNGs',
-    body: 'Never flattens transparent backgrounds to white JPEGs. Output dimensions match your original image.',
+    body: 'Preserves full transparency and original resolution without flattening cutouts onto white backgrounds.',
   },
   {
-    title: 'Direct-to-Cloud Uploads',
-    body: 'Files stream directly to authenticated Cloudinary storage using short-lived n8n upload signatures.',
+    title: 'Encrypted Direct Uploads',
+    body: 'Images upload directly over HTTPS using short-lived signed authorizations for speed and security.',
   },
   {
-    title: 'Atomic Quota & Refund Protection',
-    body: 'PostgreSQL row locking ensures concurrent uploads never double-charge and failed jobs auto-refund.',
+    title: 'Automatic Failure Protection',
+    body: 'If an image fails to process, your daily allowance or purchased credit is automatically refunded.',
   },
   {
-    title: '24-Hour Automated Cleanup',
-    body: 'Hourly n8n cleanup jobs purge original and processed images from Cloudinary within 24 hours.',
+    title: '24-Hour Auto-Deletion',
+    body: 'Original uploads and transparent results are stored temporarily and permanently purged within 24 hours.',
   },
   {
     title: 'Developer-First B2B API',
-    body: 'SHA-256 hashed Bearer tokens, usage telemetry, and idempotent job polling out of the box.',
+    body: 'Hashed Bearer tokens, real-time usage telemetry, and idempotent job polling built for production pipelines.',
   },
 ];
 
@@ -38,8 +38,8 @@ export function FeaturesPage() {
       <div className="max-w-2xl">
         <h1 className="text-4xl font-bold text-white">Purpose-Built for Background Removal</h1>
         <p className="mt-3 text-slate-300">
-          SnapCut AI focuses 100% on fast, accurate background removal with enterprise-grade privacy
-          and billing reliability.
+          SnapCut AI focuses exclusively on fast, clean background removal with strict privacy and
+          reliable billing.
         </p>
       </div>
 

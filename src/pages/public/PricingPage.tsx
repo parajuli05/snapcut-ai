@@ -2,10 +2,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { fetchPublicPlans } from '@/services/supabase/queries';
+import { DEFAULT_PUBLIC_PLANS } from '@/constants';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { Skeleton, ErrorState } from '@/components/ui/States';
+import { Skeleton } from '@/components/ui/States';
 import { formatCurrency } from '@/utils/formatters';
 import { useAuthStore } from '@/stores/authStore';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -15,10 +16,12 @@ export function PricingPage() {
   const { user } = useAuthStore();
   const navigate = useNavigate();
 
-  const { data: plans, isLoading, error } = useQuery({
+  const { data: plans, isLoading } = useQuery({
     queryKey: ['public-plans'],
     queryFn: fetchPublicPlans,
   });
+
+  const displayPlans = plans && plans.length > 0 ? plans : DEFAULT_PUBLIC_PLANS;
 
   const handleSelectPlan = (planType: string) => {
     if (!user) {
@@ -44,23 +47,9 @@ export function PricingPage() {
           <Skeleton className="h-72" />
           <Skeleton className="h-72" />
         </div>
-      ) : error ? (
-        <div className="mt-10">
-          <ErrorState
-            title="Pricing unavailable"
-            message="Connect Supabase and run migrations/seed.sql to load live pricing plans."
-          />
-        </div>
-      ) : !plans?.length ? (
-        <div className="mt-10">
-          <ErrorState
-            title="No active plans found"
-            message="Seed the Supabase plans table using supabase/seed.sql to display plans."
-          />
-        </div>
       ) : (
         <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {plans.map((plan) => (
+          {displayPlans.map((plan) => (
             <Card
               key={plan.id}
               className={`flex flex-col justify-between gap-6 ${
@@ -111,7 +100,7 @@ export function PricingPage() {
       )}
 
       <p className="mt-10 text-center text-xs text-slate-500">
-        All payments are processed securely via Razorpay and verified server-side via signed webhooks.{' '}
+        All payments are processed securely via Razorpay and verified server-side.{' '}
         <Link to="/contact" className="text-[#28C7FF] hover:underline">
           Contact sales
         </Link>

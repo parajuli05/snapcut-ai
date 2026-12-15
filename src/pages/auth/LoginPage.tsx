@@ -35,7 +35,7 @@ export function LoginPage() {
   const onSubmit = async (values: LoginForm) => {
     setServerError(null);
     if (!supabase) {
-      setServerError('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      setServerError('Authentication service is currently unavailable. Please try again later.');
       return;
     }
 
@@ -55,7 +55,7 @@ export function LoginPage() {
 
   const handleGoogleLogin = async () => {
     if (!supabase) {
-      setServerError('Supabase is not configured.');
+      setServerError('Google sign-in is currently unavailable. Please try again later.');
       return;
     }
     setOauthLoading(true);

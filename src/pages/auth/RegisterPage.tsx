@@ -30,7 +30,7 @@ export function RegisterPage() {
   const onSubmit = async (values: RegisterForm) => {
     setServerError(null);
     if (!supabase) {
-      setServerError('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      setServerError('Registration service is currently unavailable. Please try again later.');
       return;
     }
 
@@ -57,7 +57,7 @@ export function RegisterPage() {
 
   const handleGoogle = async () => {
     if (!supabase) {
-      setServerError('Supabase is not configured.');
+      setServerError('Google sign-up is currently unavailable. Please try again later.');
       return;
     }
     setOauthLoading(true);

@@ -174,7 +174,7 @@ export function BillingPage() {
           </div>
         ) : (
           <p className="text-sm text-slate-400">
-            Configure Supabase plans seed data to load subscription options.
+            Subscription plans are currently unavailable. Please refresh or contact support.
           </p>
         )}
       </Card>

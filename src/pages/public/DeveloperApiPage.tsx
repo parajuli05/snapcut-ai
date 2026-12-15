@@ -12,7 +12,7 @@ export function DeveloperApiPage() {
         <h1 className="text-4xl font-bold text-white">SnapCut AI Developer API</h1>
         <p className="mt-3 text-lg text-slate-300">
           Add automated one-click background removal to e-commerce stores, CMS pipelines, and design
-          tools through our n8n-powered REST API gateway.
+          tools through our high-availability REST API.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/api/docs">

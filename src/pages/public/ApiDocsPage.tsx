@@ -7,7 +7,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export function ApiDocsPage() {
   useDocumentTitle('API Documentation', 'Complete REST API reference with cURL and JavaScript examples.');
-  const baseUrl = env.n8nBaseUrl || 'https://your-instance.app.n8n.cloud/webhook';
+  const baseUrl = env.n8nBaseUrl || 'https://api.snapcut.ai';
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-14 sm:px-6">

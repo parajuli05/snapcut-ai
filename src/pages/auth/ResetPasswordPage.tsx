@@ -28,7 +28,7 @@ export function ResetPasswordPage() {
   const onSubmit = async (values: FormValues) => {
     setErrorMsg(null);
     if (!supabase) {
-      setErrorMsg('Supabase is not configured.');
+      setErrorMsg('Password reset service is currently unavailable. Please try again later.');
       return;
     }
     const { error } = await supabase.auth.updateUser({ password: values.password });

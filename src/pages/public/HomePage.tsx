@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { fetchPublicPlans } from '@/services/supabase/queries';
+import { DEFAULT_PUBLIC_PLANS } from '@/constants';
 import { formatCurrency } from '@/utils/formatters';
 import { useAuthStore } from '@/stores/authStore';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -34,17 +35,17 @@ const FEATURES = [
   {
     icon: ImageIcon,
     title: 'Multiple Image Formats',
-    desc: 'Supports JPG, JPEG, PNG, and WEBP inputs up to 10 MB with magic-byte verification.',
+    desc: 'Supports JPG, JPEG, PNG, and WEBP inputs up to 10 MB with strict file integrity checks.',
   },
   {
     icon: Zap,
     title: 'Fast AI Processing',
-    desc: 'Asynchronous cloud orchestration designed for sub-5-second turnarounds under normal load.',
+    desc: 'High-speed cloud processing built to return crisp transparent cutouts in seconds.',
   },
   {
     icon: ShieldCheck,
     title: '24-Hour Temporary Storage',
-    desc: 'Authenticated Cloudinary delivery URLs with automatic deletion within 24 hours.',
+    desc: 'Private encrypted delivery links with automatic asset deletion within 24 hours.',
   },
   {
     icon: Code2,
@@ -212,7 +213,7 @@ export function HomePage() {
           </div>
 
           <div className="mt-8 grid gap-6 md:grid-cols-3">
-            {(plans && plans.length > 0 ? plans.slice(0, 3) : []).map((plan) => (
+            {(plans && plans.length > 0 ? plans.slice(0, 3) : DEFAULT_PUBLIC_PLANS).map((plan) => (
               <Card key={plan.id} className="flex flex-col justify-between gap-6">
                 <div>
                   <h3 className="text-lg font-semibold text-white">{plan.name}</h3>
@@ -239,15 +240,6 @@ export function HomePage() {
                 </Link>
               </Card>
             ))}
-            {(!plans || plans.length === 0) && (
-              <Card className="md:col-span-3 text-center text-sm text-slate-400">
-                Live pricing plans load automatically from Supabase once configured. View{' '}
-                <Link to="/pricing" className="text-[#28C7FF] hover:underline">
-                  pricing details
-                </Link>
-                .
-              </Card>
-            )}
           </div>
         </div>
       </section>
@@ -277,7 +269,7 @@ export function HomePage() {
             </div>
           </div>
           <pre className="overflow-x-auto rounded-[12px] border border-slate-800 bg-[#020617] p-4 text-xs text-sky-200">
-            <code>{`curl -X POST https://your-n8n/webhook/v1/remove-background \\
+            <code>{`curl -X POST https://api.snapcut.ai/v1/remove-background \\
   -H "Authorization: Bearer sc_live_..." \\
   -H "Content-Type: application/json" \\
   -d '{

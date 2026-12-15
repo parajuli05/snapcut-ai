@@ -96,7 +96,7 @@ export function HomePage() {
               </Link>
             </div>
             <p className="mt-4 text-xs text-slate-400">
-              5 free images every UTC day &bull; Transparent PNG output &bull; 24-hour auto-delete
+              5 free images every day &bull; Transparent PNG output &bull; 24-hour auto-delete
             </p>
           </div>
 
@@ -249,17 +249,16 @@ export function HomePage() {
         <Card className="grid items-center gap-8 border-sky-400/25 lg:grid-cols-2">
           <div>
             <Badge variant="info" className="mb-3">
-              B2B REST API
+              Developer API
             </Badge>
             <h2 className="text-2xl font-bold text-white sm:text-3xl">
-              Automate Cutouts in Your Own Pipeline
+              Automate Cutouts in Your Workflow
             </h2>
             <p className="mt-3 text-sm text-slate-300">
-              Generate hashed Bearer API keys, submit image URLs or files to{' '}
-              <code className="text-[#28C7FF]">POST /v1/remove-background</code>, and retrieve clean
-              PNG results with idempotency protection.
+              Connect SnapCut AI directly to your e-commerce store, CMS, or creative pipeline for
+              high-volume automated background removal.
             </p>
-            <div className="mt-6 flex gap-3">
+            <div className="mt-6 flex flex-wrap gap-3">
               <Link to="/api/docs">
                 <Button>Read API Docs</Button>
               </Link>
@@ -268,20 +267,28 @@ export function HomePage() {
               </Link>
             </div>
           </div>
-          <pre className="overflow-x-auto rounded-[12px] border border-slate-800 bg-[#020617] p-4 text-xs text-sky-200">
-            <code>{`curl -X POST https://api.snapcut.ai/v1/remove-background \\
-  -H "Authorization: Bearer sc_live_..." \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "image_url": "https://cdn.example.com/product.jpg",
-    "idempotency_key": "sku-94821"
-  }'`}</code>
-          </pre>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { title: 'Simple REST API', desc: 'Remove backgrounds from image URLs or uploads in one request.' },
+              { title: 'Instant PNG Delivery', desc: 'Receive transparent PNGs ready for storefronts and apps.' },
+              { title: 'Secure API Keys', desc: 'Generate, rotate, and revoke access keys anytime.' },
+              { title: 'Usage Tracking', desc: 'Monitor request volume and remaining quota in real time.' },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-[12px] border border-slate-800/90 bg-[#060B28]/80 p-4"
+              >
+                <h3 className="text-sm font-semibold text-white">{item.title}</h3>
+                <p className="mt-1 text-xs text-slate-400">{item.desc}</p>
+              </div>
+            ))}
+          </div>
         </Card>
       </section>
 
       {/* Final CTA */}
-      <section className="mx-auto max-w-5xl px-4 pb-20 text-center sm:px-6">
+      <section className="mx-auto max-w-7xl px-4 pb-20 text-center sm:px-6 lg:px-8">
         <div className="glass-card border-sky-400/30 bg-gradient-to-br from-[#071547] to-[#1D0B54] px-6 py-12 shadow-glow">
           <h2 className="text-3xl font-bold text-white">
             Your Perfect Transparent Image Starts Here.
